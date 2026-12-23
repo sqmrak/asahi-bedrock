@@ -323,6 +323,32 @@ get_init_choice() {
 	done
 }
 
+# minimal systemd roots can reach getty.target without starting a login prompt
+enable_console_login() {
+	[ -c /dev/tty0 ] || return 0
+	is_init hijacked && return 0
+
+	for dir in /etc/systemd/system /run/systemd/system /usr/lib/systemd/system /lib/systemd/system; do
+		if [ -h "${dir}/getty@.service" ] && [ "$(readlink "${dir}/getty@.service")" = /dev/null ]; then
+			return 0
+		fi
+		for unit in "${dir}/display-manager.service" "${dir}/getty@tty1.service" "${dir}"/getty.target.wants/getty@tty*.service; do
+			if [ -e "${unit}" ] || [ -h "${unit}" ]; then
+				return 0
+			fi
+		done
+	done
+
+	for dir in /usr/lib/systemd/system /lib/systemd/system; do
+		if [ -f "${dir}/getty@.service" ]; then
+			wants=/run/systemd/system/getty.target.wants
+			mkdir -p "${wants}" &&
+				ln -s "${dir}/getty@.service" "${wants}/getty@tty1.service"
+			return
+		fi
+	done
+}
+
 pivot() {
 	# Can only pivot_root with mount points.  Ensure init_stratum root is a mount point.
 	mount --bind "/bedrock/strata/${init_stratum}" "/bedrock/strata/${init_stratum}"
@@ -477,6 +503,12 @@ done
 
 step "Applying configuration"
 /bedrock/libexec/brl-apply --skip-repair
+
+case "$(realpath "${init_cmd}")" in
+/lib/systemd/systemd | /usr/lib/systemd/systemd)
+	enable_console_login || notice "${color_warn}WARNING: cannot enable console login on tty1${color_norm}"
+	;;
+esac
 
 step "Handing control off to ${color_strat}${init_stratum}${color_glue}:${color_cmd}${init_cmd}${color_norm}"
 

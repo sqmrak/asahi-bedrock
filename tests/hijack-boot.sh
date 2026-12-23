@@ -7,7 +7,8 @@ vm=$linux/asahi-vm
 tmp=$(mktemp -d "$here/../.hijack.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/input"
-cp "$here"/../asahi-bedrock-*-aarch64.sh "$tmp/input/installer"
+version=$(sed -n 's/^BEDROCK_VERSION=//p' "$here/../Makefile")
+cp "$here/../asahi-bedrock-$version-aarch64.sh" "$tmp/input/installer"
 cp "${MKFS_FAT:-/usr/bin/mkfs.fat}" "$tmp/input/mkfs.fat"
 cat >"$tmp/input/command.sh" <<'GUEST'
 printf 'apple,t8112\0' >/tmp/compatible
@@ -55,9 +56,27 @@ check_firmware
 umount /lib/firmware/vendor
 /bedrock/bin/brl apply
 test "$(cat /sys/module/firmware_class/parameters/path)" = /bedrock/cross/firmware
-echo BOOT_OK
+if [[ -f /secondary ]]; then
+	test "$(readlink /bedrock/run/init-alias)" = /bedrock/strata/secondary
+	/bedrock/bin/strat primary /bin/true
+	systemctl is-active getty@tty1.service
+	pid=$(systemctl show -p MainPID --value getty@tty1.service)
+	test "$(cat "/proc/$pid/comm")" = agetty
+	echo SECONDARY_OK
+else
+	test ! -e /run/systemd/system/getty.target.wants/getty@tty1.service
+	/bedrock/bin/brl import secondary /var/second
+	test "$(grep -c " /bedrock/strata/secondary/sys " /proc/1/mountinfo)" = 1
+	/bedrock/bin/strat secondary /bin/true
+	sed -i 's|^default =.*|default = secondary:/sbin/init|' /bedrock/etc/bedrock.conf
+	echo BOOT_OK
+fi
 CHECK
 mv /guest.new /guest
+# start the second systemd root without a display manager or enabled getty
+mkdir /var/second
+rsync -a --exclude=/usr/lib/modules /bin /sbin /lib /usr /etc /guest /var/second/
+touch /var/second/secondary
 printf 'Not reversible!\n' | sh installer --hijack --no-snapshot primary
 sed -i 's/^timeout = .*/timeout = 1/' /bedrock/etc/bedrock.conf
 umount /boot/efi
@@ -96,7 +115,7 @@ cp "$here/../build/aarch64/bedrock/libexec/busybox" "$tmp/"
 ln -s "$vm/qemu" "$vm/Image" "$tmp/"
 cd "$tmp"
 boot_guest "$vm/boot" BOOT_OK
-boot_guest "$vm/boot" BOOT_OK
+boot_guest "$vm/boot" SECONDARY_OK
 
 # attach the converted disk to a separate rescue system
 mkdir rescue
