@@ -1,0 +1,7 @@
+asahi-bedrock-*.sh
+build
+vendor
+tools/firecracker/include-in-vm/*
+tools/firecracker/out
+src/brl-asahi/target
+/.hijack.*/

@@ -1,0 +1,16 @@
+[Unit]
+Description=detach asahi bedrock mounts
+RefuseManualStop=yes
+DefaultDependencies=no
+After=local-fs.target
+Before=basic.target umount.target
+Conflicts=umount.target
+
+[Service]
+RemainAfterExit=yes
+Type=oneshot
+ExecStart=/bedrock/libexec/busybox true
+ExecStop=/bedrock/libexec/busybox sh /bedrock/share/systemd/stop-fuse-filesystems.sh
+
+[Install]
+WantedBy=multi-user.target
